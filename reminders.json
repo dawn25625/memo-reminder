@@ -1,0 +1,20 @@
+{
+  "reminders": [
+    {
+      "id": "demo-once",
+      "title": "示例：交开题报告",
+      "detail": "把修改稿发到导师邮箱",
+      "time": "2026-12-11 15:00",
+      "repeat": "once",
+      "enabled": false
+    },
+    {
+      "id": "demo-daily",
+      "title": "示例：每天晚上整理今日实验记录",
+      "detail": "",
+      "time": "2026-12-10 22:00",
+      "repeat": "daily",
+      "enabled": false
+    }
+  ]
+}

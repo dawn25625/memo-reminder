@@ -1,0 +1,67 @@
+name: 备忘提醒
+
+on:
+  schedule:
+    # 每 5 分钟检查一次到期提醒（UTC，等价北京时间每 5 分钟）
+    - cron: "*/5 * * * *"
+    # 每月 1 号 03:00（UTC）保活，防止 GitHub 因仓库长期不活动停掉定时任务
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "填 1 只发一条测试消息"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: remember-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    if: github.event.schedule != '0 3 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 发送测试消息
+        if: github.event.inputs.test == '1'
+        env:
+          WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
+        run: python3 check_reminders.py --test
+
+      - name: 检查到期提醒并推送
+        if: github.event.inputs.test != '1'
+        env:
+          WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
+        run: python3 check_reminders.py
+
+      - name: 记录已推送状态
+        if: github.event.inputs.test != '1'
+        run: |
+          git config user.name "reminder-bot"
+          git config user.email "reminder-bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: 更新提醒状态 [skip ci]"
+            git push
+          else
+            echo "状态没有变化，无需提交"
+          fi
+
+  keepalive:
+    if: github.event.schedule == '0 3 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 写入时间戳并提交
+        run: |
+          git config user.name "reminder-bot"
+          git config user.email "reminder-bot@users.noreply.github.com"
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > keepalive.txt
+          git add keepalive.txt
+          git commit -m "chore: 保活 [skip ci]"
+          git push
