@@ -207,6 +207,14 @@ def save_state(state):
     tmp.replace(STATE_FILE)
 
 
+def save_reminders(items):
+    tmp = REMINDERS_FILE.with_suffix(".json.tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        json.dump({"reminders": items}, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    tmp.replace(REMINDERS_FILE)
+
+
 def run_check(dry_run):
     if not dry_run and not has_channel():
         print("[错误] 没有配置推送令牌（PUSHPLUS_TOKEN 或 WXPUSHER_SPT）。")
@@ -225,6 +233,7 @@ def run_check(dry_run):
 
     failures = 0
     pushed = 0
+    disabled = []
     for index, item in enumerate(items):
         if item.get("enabled") is False:
             continue
@@ -266,12 +275,19 @@ def run_check(dry_run):
             sent_map[key] = mark
             pushed += 1
             print("[已发] %s -> %s" % (key, summary))
+            if str(item.get("repeat") or "once").strip().lower() == "once":
+                item["enabled"] = False          # 一次性提醒发完自动关闭，避免清单堆积
+                item["sentAt"] = mark
+                disabled.append(key)
         else:
             failures += 1
             print("[失败] %s：%s" % (key, detail))
 
     if not dry_run and pushed:
         save_state(state)
+    if not dry_run and disabled:
+        save_reminders(items)
+        print("已自动关闭 %d 条一次性提醒：%s" % (len(disabled), ", ".join(disabled)))
 
     print("本次推送 %d 条，失败 %d 条" % (pushed, failures))
     return 1 if failures else 0

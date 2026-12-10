@@ -14,23 +14,8 @@
       "detail": "起来接杯水，顺手活动一下颈椎",
       "time": "2026-12-10 22:22",
       "repeat": "once",
-      "enabled": true
-    },
-    {
-      "id": "demo-once",
-      "title": "示例：交开题报告",
-      "detail": "把修改稿发到导师邮箱",
-      "time": "2026-12-11 15:00",
-      "repeat": "once",
-      "enabled": false
-    },
-    {
-      "id": "demo-daily",
-      "title": "示例：每天晚上整理今日实验记录",
-      "detail": "",
-      "time": "2026-12-10 22:00",
-      "repeat": "daily",
-      "enabled": false
+      "enabled": false,
+      "sentAt": "2026-12-10T22:22:00+08:00"
     }
   ]
 }
