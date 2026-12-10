@@ -1,6 +1,14 @@
 {
   "reminders": [
     {
+      "id": "drink-water-1",
+      "title": "喝水时间到",
+      "detail": "起来接杯水，顺手活动一下颈椎",
+      "time": "2026-12-10 22:22",
+      "repeat": "once",
+      "enabled": true
+    },
+    {
       "id": "demo-once",
       "title": "示例：交开题报告",
       "detail": "把修改稿发到导师邮箱",
