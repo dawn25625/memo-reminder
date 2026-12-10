@@ -1,0 +1,56 @@
+name: 添加备忘
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "提醒我做什么（一句话）"
+        required: true
+        type: string
+      time:
+        description: "提醒时间，格式：2026-12-11 15:00（北京时间，中间一个空格）"
+        required: true
+        type: string
+      repeat:
+        description: "重复方式"
+        required: true
+        type: choice
+        default: once
+        options:
+          - once
+          - daily
+          - weekly
+          - monthly
+      detail:
+        description: "备注（可不填）"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: remember-reminder
+  cancel-in-progress: false
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 写入备忘
+        env:
+          TITLE: ${{ inputs.title }}
+          TIME_TEXT: ${{ inputs.time }}
+          REPEAT: ${{ inputs.repeat }}
+          DETAIL: ${{ inputs.detail }}
+        run: python3 add_reminder.py
+
+      - name: 提交
+        run: |
+          git config user.name "reminder-bot"
+          git config user.email "reminder-bot@users.noreply.github.com"
+          git add reminders.json
+          git commit -m "feat: 新增备忘 - ${{ inputs.title }}"
+          git push
