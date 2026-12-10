@@ -94,29 +94,48 @@ def parse(text):
 
     # ---- 时间 ----
     hour = minute = None
+    period = ""
+    start = end = -1
+
     m = re.search(r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*"
-                  r"([0-9]{1,2}|[一二三四五六七八九十]{1,3})\s*(?::|点|时)\s*"
-                  r"([0-9]{1,2}|[一二三四五六七八九十]{1,3})?\s*(半|分)?", work)
+                  r"([0-9]{1,2})\s*[:：]\s*([0-9]{1,2})", work)
     if m:
-        prefix = m.group(1) or ""
-        hour = cn_to_int(m.group(2))
-        third = m.group(3)
-        if third is not None:
-            minute = cn_to_int(third)
-        elif m.group(4) == "半":
-            minute = 30
+        period = m.group(1) or ""
+        hour, minute = int(m.group(2)), int(m.group(3))
+        start, end = m.start(), m.end()
+    else:
+        m = re.search(r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*"
+                      r"([0-9]{1,2}|[一二三四五六七八九十]{1,3})\s*(?:点|时)", work)
+        if m:
+            period = m.group(1) or ""
+            hour, minute = cn_to_int(m.group(2)), 0
+            start, end = m.start(), m.end()
+            after = work[m.end():]
+            # 分钟只认：点半 / 数字+分 / 中文+分 / 紧贴点的两位数
+            m2 = re.match(r"\s*(半)", after)
+            m3 = re.match(r"\s*([0-9]{1,2})\s*分", after)
+            m4 = re.match(r"\s*([一二三四五六七八九十]{1,3})\s*分", after)
+            m5 = re.match(r"([0-9]{1,2})(?![0-9])", after)
+            if m2:
+                minute, end = 30, m.end() + m2.end()
+            elif m3:
+                minute, end = int(m3.group(1)), m.end() + m3.end()
+            elif m4:
+                minute, end = cn_to_int(m4.group(1)), m.end() + m4.end()
+            elif m5:
+                minute, end = int(m5.group(1)), m.end() + m5.end()
+
+    if hour is not None:
+        if period in ("下午", "傍晚", "晚上", "夜里") and hour < 12:
+            hour += 12
+        elif period == "凌晨" and hour == 12:
+            hour = 0
+        elif period == "中午" and hour < 11:
+            hour += 12
+        if hour > 23 or minute is None or minute > 59:
+            hour = minute = None
         else:
-            minute = 0
-        if hour is not None:
-            if prefix in ("下午", "傍晚", "晚上", "夜里") and hour < 12:
-                hour += 12
-            elif prefix in ("凌晨",) and hour == 12:
-                hour = 0
-            elif prefix in ("中午",) and hour < 11:
-                hour += 12
-            if hour > 23 or (minute or 0) > 59:
-                hour = minute = None
-        work = work[:m.start()] + " " + work[m.end():]
+            work = work[:start] + " " + work[end:]
 
     # ---- 日期 ----
     today = datetime.now(CN_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
