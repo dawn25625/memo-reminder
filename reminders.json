@@ -1,14 +1,6 @@
 {
   "reminders": [
     {
-      "id": "r20261210223332",
-      "title": "一句话记录测试",
-      "detail": "",
-      "time": "2026-12-11 10:00",
-      "repeat": "once",
-      "enabled": true
-    },
-    {
       "id": "drink-water-1",
       "title": "喝水时间到",
       "detail": "起来接杯水，顺手活动一下颈椎",
