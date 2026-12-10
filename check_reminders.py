@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""备忘提醒：检查到期事项，通过 WxPusher 极简推送发到微信。
+"""备忘提醒：检查到期事项，通过 PushPlus（微信）推送。
 
 用法：
   python check_reminders.py            正常检查并推送（GitHub Actions 用这个）
   python check_reminders.py --dry-run  只打印将要发送的内容，不推送、不写状态
   python check_reminders.py --test     发一条测试消息，验证推送通道
 
-环境变量：
-  WXPUSHER_SPT  你的 WxPusher 推送令牌（形如 SPT_xxx），存在 GitHub Secret 里
+环境变量（二选一，PushPlus 优先）：
+  PUSHPLUS_TOKEN   PushPlus 的令牌（pushplus.plus「一对一推送」页面复制）
+  WXPUSHER_SPT     WxPusher 的 SPT（备用通道）
 """
 
 import argparse
@@ -26,7 +27,8 @@ REMINDERS_FILE = BASE_DIR / "reminders.json"
 STATE_FILE = BASE_DIR / "state.json"
 
 CN_TZ = timezone(timedelta(hours=8))
-API = "https://wxpusher.zjiecode.com/api/send/message/simple-push"
+PUSHPLUS_API = "https://www.pushplus.plus/send"
+WXPUSHER_API = "https://wxpusher.zjiecode.com/api/send/message/simple-push"
 TIME_FMT = "%Y-%m-%d %H:%M"
 LATE_LIMIT = timedelta(hours=24)          # 单次提醒超过这么久还没发出，就不再补发
 VALID_REPEAT = ("once", "daily", "weekly", "monthly")
@@ -93,7 +95,7 @@ def build_html(item, occ, late_text=None):
     when = occ.strftime("%Y-%m-%d %H:%M")
     parts = [
         '<div style="font-family:-apple-system,BlinkMacSystemFont,Helvetica Neue,sans-serif;'
-        'line-height:1.7;color:#1f2329;">',
+        'line-height:1.8;color:#1f2329;">',
         '<p style="margin:0 0 14px;font-size:22px;font-weight:600;color:#b7791f;">'
         '\u23f0 %s</p>' % title,
         '<p style="margin:0 0 8px;color:#4a5568;">\u8ba1\u5212\u65f6\u95f4\uff1a%s</p>' % when,
@@ -110,33 +112,60 @@ def build_html(item, occ, late_text=None):
     return "".join(parts)
 
 
-def summarize(item, occ):
+def brief(item, occ):
     text = "%s \u00b7 %s" % (item.get("title") or "备忘提醒", occ.strftime("%m-%d %H:%M"))
     return text[:100]
 
 
-def push(spt, content, summary):
-    payload = {
-        "spt": spt,
-        "content": content,
-        "summary": summary,
-        "contentType": 2,
-    }
+def _post(url, payload):
+    """统一 POST，网络抖动时重试一次，返回 (ok, 结果或错误描述)。"""
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        API,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        return {"code": exc.code, "msg": "HTTP %s" % exc.reason, "success": False}
-    except Exception as exc:                                  # 网络异常
-        return {"code": -1, "msg": str(exc), "success": False}
-    return body
+    last_err = ""
+    for _ in range(2):
+        req = urllib.request.Request(
+            url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=40) as resp:
+                return True, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last_err = "HTTP %s" % exc.code
+        except Exception as exc:
+            last_err = str(exc)
+    return False, last_err
+
+
+def send_message(title, content_html):
+    """按已配置的通道发送一条消息，返回 (是否成功, 说明)。"""
+    token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
+    if token:
+        ok, res = _post(PUSHPLUS_API, {
+            "token": token,
+            "title": title,
+            "content": content_html,
+            "template": "html",
+        })
+        if not ok:
+            return False, res
+        return res.get("code") == 200, "code=%s msg=%s" % (res.get("code"), res.get("msg"))
+
+    spt = os.environ.get("WXPUSHER_SPT", "").strip()
+    if spt:
+        ok, res = _post(WXPUSHER_API, {
+            "spt": spt,
+            "content": content_html,
+            "summary": title,
+            "contentType": 2,
+        })
+        if not ok:
+            return False, res
+        return res.get("code") == 1000, "code=%s msg=%s" % (res.get("code"), res.get("msg"))
+
+    return False, "既没有 PUSHPLUS_TOKEN 也没有 WXPUSHER_SPT"
+
+
+def has_channel():
+    return bool(os.environ.get("PUSHPLUS_TOKEN", "").strip()
+                or os.environ.get("WXPUSHER_SPT", "").strip())
 
 
 def load_json(path, default):
@@ -179,9 +208,8 @@ def save_state(state):
 
 
 def run_check(dry_run):
-    spt = os.environ.get("WXPUSHER_SPT", "").strip()
-    if not spt and not dry_run:
-        print("[错误] 没有找到 WXPUSHER_SPT，请在仓库 Secrets 里配置。")
+    if not dry_run and not has_channel():
+        print("[错误] 没有配置推送令牌（PUSHPLUS_TOKEN 或 WXPUSHER_SPT）。")
         return 1
 
     items, err = load_reminders()
@@ -210,7 +238,6 @@ def run_check(dry_run):
         if occ is None:
             print("[跳过] %s：无法计算提醒时间" % title)
             continue
-
         if occ > now:
             continue                       # 还没到时间
 
@@ -227,21 +254,21 @@ def run_check(dry_run):
 
         late_text = human_late(late) if late >= timedelta(minutes=10) else None
         content = build_html(item, occ, late_text)
-        summary = summarize(item, occ)
+        summary = brief(item, occ)
 
         if dry_run:
             print("[待发] %s -> %s" % (key, summary))
             pushed += 1
             continue
 
-        result = push(spt, content, summary)
-        if result.get("code") == 1000 and result.get("success") is not False:
+        ok, detail = send_message(summary, content)
+        if ok:
             sent_map[key] = mark
             pushed += 1
             print("[已发] %s -> %s" % (key, summary))
         else:
             failures += 1
-            print("[失败] %s：code=%s msg=%s" % (key, result.get("code"), result.get("msg")))
+            print("[失败] %s：%s" % (key, detail))
 
     if not dry_run and pushed:
         save_state(state)
@@ -251,20 +278,19 @@ def run_check(dry_run):
 
 
 def run_test():
-    spt = os.environ.get("WXPUSHER_SPT", "").strip()
-    if not spt:
-        print("[错误] 没有找到 WXPUSHER_SPT。")
+    if not has_channel():
+        print("[错误] 没有配置推送令牌。")
         return 1
     content = (
-        '<div style="font-family:-apple-system,sans-serif;line-height:1.7;">'
+        '<div style="font-family:-apple-system,sans-serif;line-height:1.8;">'
         '<p style="font-size:20px;font-weight:600;color:#b7791f;">\u2705 \u63a8\u9001\u901a\u9053\u5df2\u6253\u901a</p>'
         '<p style="color:#4a5568;">\u4ee5\u540e\u4f60\u7684\u5907\u5fd8\u5230\u70b9\u4f1a\u50cf\u8fd9\u6837\u53d1\u5230\u5fae\u4fe1\u3002</p>'
         '<p style="color:#a0aec0;font-size:12px;">\u6765\u81ea\u4f60\u7684\u5907\u5fd8\u63d0\u9192</p>'
         '</div>'
     )
-    result = push(spt, content, "\u63a8\u9001\u901a\u9053\u6d4b\u8bd5")
-    print(json.dumps(result, ensure_ascii=False))
-    return 0 if result.get("code") == 1000 else 1
+    ok, detail = send_message("\u63a8\u9001\u901a\u9053\u6d4b\u8bd5", content)
+    print("结果：", "成功" if ok else "失败", "|", detail)
+    return 0 if ok else 1
 
 
 def main():

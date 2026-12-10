@@ -30,12 +30,14 @@ jobs:
       - name: 发送测试消息
         if: github.event.inputs.test == '1'
         env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
         run: python3 check_reminders.py --test
 
       - name: 检查到期提醒并推送
         if: github.event.inputs.test != '1'
         env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
         run: python3 check_reminders.py
 
