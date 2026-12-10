@@ -1,6 +1,14 @@
 {
   "reminders": [
     {
+      "id": "self-check",
+      "title": "系统自检：这条应该能到你微信",
+      "detail": "验证真实提醒链路，收到后这条会自动清理",
+      "time": "2026-12-10 21:59",
+      "repeat": "once",
+      "enabled": true
+    },
+    {
       "id": "demo-once",
       "title": "示例：交开题报告",
       "detail": "把修改稿发到导师邮箱",
